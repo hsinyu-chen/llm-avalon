@@ -1,9 +1,9 @@
 import { SpeakContext } from '../../models/agent.interface';
 import { Role, ROLE_META, Team } from '../../models/role';
 import { I18nService } from '../../i18n/i18n.service';
-import { ANSWER_FIELD_NAMES } from './schemas';
+import { PromptStyle } from './promptStyles';
 
-export function getSpeakPrompt(context: SpeakContext, i18n: I18nService, role: Role, name: string, id: string): string[] {
+export function getSpeakPrompt(context: SpeakContext, style: PromptStyle, i18n: I18nService, role: Role, name: string, id: string): string[] {
     const teamNamesStr = context.proposedTeam.length > 0
         ? context.proposedTeam.map(pid => `${context.playerNames[pid] || pid}(${pid})`).join(', ')
         : '';
@@ -191,13 +191,10 @@ This is the LAST possible vote for this round. If this team is rejected, **EVIL 
         `- **Receiver Success**: 80% chance the target actually notices it.`,
         `- **Instructions**: Actively evaluate the game state. If a hidden signal can manipulate others or advance your faction's strategy, take the calculated risk!`,
         ``,
-        `[FIELDS THE OTHER PLAYERS NEVER SEE]`,
-        `The other players will NEVER see ${ANSWER_FIELD_NAMES.map(name => `'${name}'`).join(', ')}.`,
-        `⚠️ CRITICAL: DO NOT fake your alignment in these fields: write them from your TRUE perspective as a ${ROLE_META[role].team} player (Role: ${role}).`,
-        `When you speak, the 'explanation' also says what your 'speech' is meant to achieve and how it serves your actual strategy.`,
+        ...style.speakFieldRules(role),
         ``,
         readyToVoteHint,
         ``,
-        `Everything in your response (${ANSWER_FIELD_NAMES.join(', ')}, speech) MUST be written in ${outputLanguage}.`
+        `Everything in your response (${Object.keys(style.answerFields).join(', ')}, speech) MUST be written in ${outputLanguage}.`
     ];
 }

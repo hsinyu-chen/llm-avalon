@@ -1,8 +1,10 @@
 import { Role, ROLE_META, Team } from '../../models/role';
 import { I18nService } from '../../i18n/i18n.service';
 import { NightPhaseInfo } from '../../models/agent.interface';
+import { PromptStyle } from './promptStyles';
 
 export function getNoteTakingGuide(
+    style: PromptStyle,
     myRole: Role,
     i18n: I18nService,
     visiblePlayers: NightPhaseInfo['visiblePlayers'],
@@ -70,7 +72,7 @@ ${intelSection}
 ***
 
 ### 2. [Key Deductions]
-What the events of the game prove or suggest about the players, each point with its evidence. (e.g., "Mission 2 failed with 1 fail card. Team was X,Y,Z. One of them is Evil.")
+${style.keyDeductions} (e.g., "Mission 2 failed with 1 fail card. Team was X,Y,Z. One of them is Evil.")
 ⚠️ DEDUCTIVE MATH (CRITICAL): Pay close attention to the number of Fail cards! If the number of Fail cards equals the number of players on the team (e.g. 2 fails on a 2-person mission), EVERY SINGLE PLAYER on that team is 100% Confirmed Evil! Update your labels immediately!
 
 ### 3. [Strategy]

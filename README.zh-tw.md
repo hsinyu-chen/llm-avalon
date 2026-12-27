@@ -112,7 +112,7 @@ src/app/
 │   ├── role.ts                         # [身分陣營] 定義角色卡、陣營與能力屬性
 │   │   └── interface: RoleMeta
 │   │
-│   └── agent.interface.ts              # [AI代理協定] LLM 玩家的互動合約、說明欄位與行動格式
+│   └── agent.interface.ts              # [AI代理協定] LLM 玩家的互動合約、行動背後的想法 (reasoning) 與行動格式
 │       ├── 代理人實體: IAgent
 │       ├── 階段脈絡(Context): BaseGameContext, VoteContext, SpeakContext... 等
 │       └── 行動決策(Action): ProposeTeamAction, SpeechAct, VoteAction... 等
@@ -137,7 +137,7 @@ external/hcs-llm-monorepo/packages/     # LLM 函式庫（git submodule，直接
 作為遊戲核心與 LLM 之間的「外交部」，強制規定了 AI 必須遵守的上下文輸入與決策輸出限制 (`agent.interface.ts`)。
 * **代理人核心實體化 (`IAgent`)**: AI 角色必須實作的非同步方法（如 `onNightPhase`、`vote`、`speak`）。
 * **情境脈絡注入 (Contexts)**: 依賴 `BaseGameContext`、`VoteContext` 等介面動態限制 AI 所能查閱的情報界線，避免偷看。
-* **決策與行為約束 (Actions)**: 所有模型的回應在最終的 `action` 載體之前，必須先寫出角色備註 (`self_check`)、對決策的簡短說明 (`explanation`)、對其他玩家的評估 (`situation_assessment`) 以及計畫 (`action_strategy`)。
+* **決策與行為約束 (Actions)**: 所有模型的回應在最終的 `action` 載體之前，必須先寫出角色確認 (`self_check`)、行動背後的想法、對其他玩家的評估 (`situation_assessment`) 以及計畫 (`action_strategy`)。多數模型把想法以「思維鏈」(Chain-of-Thought) 寫在 `reasoning`；Claude 會拒絕要求它寫出推理過程的請求，GPT-6.2 則只回一句不提供推理。這些模型（供應商為 `claude` 或 `openai-responses`，或模型 ID 含有 "claude"、以 "gpt-5" 或 "gpt-6" 開頭，前面可帶 "openai/" 這類廠商前綴）改寫一段對決策的簡短說明 (`explanation`)。遊戲把兩者都存成 `reasoning`。
 
 ### 3. LLM 服務抽象層 (LLM Provider System)
 函式庫 [hcs-llm-monorepo](https://github.com/hsinyu-chen/hcs-llm-monorepo) 隱藏底層 API 的複雜性，提供標準化接入各家大語言模型的界面 (`llm-provider.ts`)。
@@ -180,11 +180,13 @@ stateDiagram-v2
 src/app/agents/
 ├── llm-agent.ts               # IAgent 的 LLM 實作
 │   ├── buildSystemInstruction()  # 組裝永久系統提示（遊戲規則與策略指南）
+│   ├── prepareRequest()          # 選定提示詞風格，並組出單次請求送出的所有內容
 │   ├── buildPrompt()             # 組裝每次行動的動態提示（身份 + 情報 + 筆記）
 │   └── queryLLMWithValidation()  # append-only 多輪重試 + JSON 串流解析
 │
-├── prompts/                   # 23 個模組化提示詞模板
+├── prompts/                   # 24 個模組化提示詞模板
 │   ├── schemas.ts             # ★ JSON Schema 集中管理（確保結構化輸出一致性）
+│   ├── promptStyles.ts        # ★ 寫推理與寫簡短說明的模型各自的回應欄位與文字
 │   ├── getSpeakPrompt.ts      #   討論階段指示（最大檔案，15KB）
 │   ├── getRoleSpecificStrategiesPrompt.ts  # 各角色策略指引
 │   ├── getVotePrompt.ts / getExecuteMissionPrompt.ts / ...
@@ -198,13 +200,13 @@ src/app/agents/
 
 每次 LLM 呼叫遵循雙層結構：
 
-**系統指令** (每局建構一次，`buildSystemInstruction()`)：
+**系統指令** (每局為每種提示詞風格各建構一次，`buildSystemInstruction()`)：
 > §1 遊戲總覽 → §2 遊戲規則 → §3 角色能力 → §4 擴充規則 → §5 關鍵行為準則 → §6 陣營策略 → §7 角色專屬策略 → §8 階段角色提示 → §9 討論戰術 → §10 溝通管道 → §11 輸出格式
 
 **使用者提示** (每次行動動態組裝，`buildPrompt()`)：
 > `[PRIVATE DATA - IDENTITY]` → `[PRIVATE DATA - SECRET INTEL]` → `[PRIVATE DATA - YOUR GAME NOTE]` → `[PRIVATE DATA - YOUR LAST ASSESSMENT AND PLAN]` → `[PUBLIC DATA - COMMON KNOWLEDGE]` → `[CURRENT ACTION INSTRUCTIONS + JSON Schema]`
 
-> **設計說明**：系統指令刻意不包含角色特定身分資訊，以最大化 Provider 端 KV Cache 在同局所有 Agent 間的共用。角色身分在每次行動的使用者提示中動態注入。
+> **設計說明**：系統指令刻意不包含角色特定身分資訊，以最大化 Provider 端 KV Cache 在同局中提示詞風格相同的 Agent 間的共用。角色身分在每次行動的使用者提示中動態注入。
 
 ### 完整目錄結構 (Full Directory Structure)
 
@@ -215,7 +217,7 @@ src/app/
 │   ├── llm-agent.ts           #   LLM Agent 核心（提示詞組裝 + 重試邏輯）
 │   ├── human-agent.ts         #   人類玩家
 │   ├── random-agent.ts        #   隨機 Agent（測試用）
-│   └── prompts/               #   23 個模組化提示詞模板 + schemas
+│   └── prompts/               #   24 個模組化提示詞模板 + schemas
 │
 ├── services/
 │   ├── game-engine.service.ts         # ★ 遊戲引擎（狀態機 + 主循環，105KB）

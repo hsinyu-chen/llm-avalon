@@ -8,6 +8,8 @@
  * instructions given to the LLM are always in sync.
  */
 
+import { PromptStyle } from './promptStyles';
+
 export type AgentActionName =
     | 'speak'
     | 'vote'
@@ -19,29 +21,13 @@ export type AgentActionName =
     | 'updateNote'
     | 'shareGameReflection';
 
-/** The fields before the action in every answer. Claude refuses a request that asks it to write out its reasoning, so they ask for game content only. */
-export const ANSWER_FIELDS = {
-    self_check: 'Persona note: the character you play, with your name, your side and the face you show the table.',
-    explanation: 'Short explanation of this answer: what you decided to do, say or write down, and which events of the game (votes, missions, statements), if any, support it.',
-    situation_assessment: 'Assessment of the other players: what each did or said that stands out, and which side they are probably on. (⚠️ STRICTLY PROHIBITED to record game rules, faction counts, or scores here)',
-    action_strategy: 'Your plan for the next few turns: what you want to achieve and how, including your defence against suspicion.'
-};
-
-export const ANSWER_FIELD_NAMES = Object.keys(ANSWER_FIELDS);
-
-const BASE_PROPERTIES = (langName: string) => Object.fromEntries(Object.entries(ANSWER_FIELDS).map(([name, meaning]) => [
-    name,
-    { type: 'string', description: `${meaning} (in 2~5 sentences). MUST BE IN: ${langName}` }
-]));
-
 /**
- * Registry of action-specific schema parts.
+ * Registry of action-specific schema parts. The answer fields of the prompt style come before them.
  */
 const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
     speak: (langName) => ({
         type: 'object',
         properties: {
-            ...BASE_PROPERTIES(langName),
             action: {
                 type: 'object',
                 properties: {
@@ -73,13 +59,12 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 required: ['speech', 'readyToVote', 'pass_hidden_signal']
             }
         },
-        required: [...ANSWER_FIELD_NAMES, 'action']
+        required: ['action']
     }),
 
-    vote: (langName) => ({
+    vote: () => ({
         type: 'object',
         properties: {
-            ...BASE_PROPERTIES(langName),
             action: {
                 type: 'object',
                 properties: {
@@ -91,13 +76,12 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 required: ['voteChoice']
             }
         },
-        required: [...ANSWER_FIELD_NAMES, 'action']
+        required: ['action']
     }),
 
-    proposeTeam: (langName) => ({
+    proposeTeam: () => ({
         type: 'object',
         properties: {
-            ...BASE_PROPERTIES(langName),
             action: {
                 type: 'object',
                 properties: {
@@ -110,13 +94,12 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 required: ['teamMemberIds']
             }
         },
-        required: [...ANSWER_FIELD_NAMES, 'action']
+        required: ['action']
     }),
 
-    executeMission: (langName) => ({
+    executeMission: () => ({
         type: 'object',
         properties: {
-            ...BASE_PROPERTIES(langName),
             action: {
                 type: 'object',
                 properties: {
@@ -128,13 +111,12 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 required: ['playedMissionResult']
             }
         },
-        required: [...ANSWER_FIELD_NAMES, 'action']
+        required: ['action']
     }),
 
-    assassinate: (langName) => ({
+    assassinate: () => ({
         type: 'object',
         properties: {
-            ...BASE_PROPERTIES(langName),
             action: {
                 type: 'object',
                 properties: {
@@ -146,76 +128,81 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 required: ['targetId']
             }
         },
-        required: [...ANSWER_FIELD_NAMES, 'action']
+        required: ['action']
     }),
 
-    useExcalibur: (langName) => ({
+    useExcalibur: () => ({
         type: 'object',
         description: 'Excalibur usage decision',
         properties: {
-            ...BASE_PROPERTIES(langName),
             targetId: {
                 type: 'string',
                 nullable: true,
                 description: 'The player ID whose mission card to flip, or null to skip using Excalibur.'
             }
         },
-        required: [...ANSWER_FIELD_NAMES, 'targetId']
+        required: ['targetId']
     }),
 
-    useLadyOfTheLake: (langName) => ({
+    useLadyOfTheLake: () => ({
         type: 'object',
         description: 'Lady of the Lake inspection target',
         properties: {
-            ...BASE_PROPERTIES(langName),
             targetId: {
                 type: 'string',
                 description: 'The player ID of the player you want to inspect for alignment.'
             }
         },
-        required: [...ANSWER_FIELD_NAMES, 'targetId']
+        required: ['targetId']
     }),
 
     updateNote: (langName) => ({
         type: 'object',
         description: 'Updated game note',
         properties: {
-            ...BASE_PROPERTIES(langName),
             newNote: {
                 type: 'string',
                 description: `Your complete updated game note. This will REPLACE your old note. MUST BE IN: ${langName}`
             }
         },
-        required: [...ANSWER_FIELD_NAMES, 'newNote']
+        required: ['newNote']
     }),
 
     shareGameReflection: (langName) => ({
         type: 'object',
         description: 'Post-game reflection',
         properties: {
-            ...BASE_PROPERTIES(langName),
             reflection: {
                 type: 'string',
                 description: `Your public reflection on the game. MUST BE IN: ${langName}`
             }
         },
-        required: [...ANSWER_FIELD_NAMES, 'reflection']
+        required: ['reflection']
     })
 };
 
 /**
  * Get the full JSON schema for a specific action.
  */
-export function getAgentResponseSchema(actionName: AgentActionName, langName: string): any {
-    return ACTION_SCHEMAS[actionName](langName);
+export function getAgentResponseSchema(actionName: AgentActionName, langName: string, style: PromptStyle): any {
+    const schema = ACTION_SCHEMAS[actionName](langName);
+    const answerFields = Object.fromEntries(Object.entries(style.answerFields).map(([name, meaning]) => [
+        name,
+        { type: 'string', description: `${meaning} (in 2~5 sentences). MUST BE IN: ${langName}` }
+    ]));
+    return {
+        ...schema,
+        properties: { ...answerFields, ...schema.properties },
+        required: [...Object.keys(answerFields), ...schema.required]
+    };
 }
 
 /**
  * Generate a prompt string that describes the expected JSON structure.
  * This can be appended to the prompt to guide the LLM.
  */
-export function getResponseFormatPrompt(actionName: AgentActionName, langName: string): string {
-    const schema = ACTION_SCHEMAS[actionName](langName);
+export function getResponseFormatPrompt(actionName: AgentActionName, langName: string, style: PromptStyle): string {
+    const schema = getAgentResponseSchema(actionName, langName, style);
     const properties = schema.properties;
 
     const fieldDescriptions: string[] = [];

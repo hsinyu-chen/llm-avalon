@@ -1,7 +1,7 @@
 import { IAgent, NightPhaseInfo, TeamProposalContext, VoteContext, MissionContext, AssassinContext, SpeakContext, SpeechAct, ExcaliburContext, LadyContext, NoteContext, GameReflectionContext, BaseGameContext, TokenUsage, ProposeTeamAction, VoteAction, MissionAction, AssassinateAction } from '../models/agent.interface';
 import { LLMManagerService } from '../services/llm/llm-manager.service';
 import { Role, ROLE_META, Team } from '../models/role';
-import { LLMContent, LLMGenerateConfig, LLMProvider, LLMUsageMetadata, LLMConfig } from '@hcs/llm-core';
+import { LLMContent, LLMProvider, LLMUsageMetadata, LLMConfig } from '@hcs/llm-core';
 import { GameEvent } from '../models/game-event';
 import { signal } from '@angular/core';
 import { getGameOverViewPrompt } from './prompts/getGameOverViewPrompt';
@@ -29,6 +29,7 @@ import { I18nService } from '../i18n/i18n.service';
 import { AgentFatalError } from '../models/errors';
 import { parse } from 'best-effort-json-parser';
 import { getAgentResponseSchema, getResponseFormatPrompt, AgentActionName } from './prompts/schemas';
+import { PROMPT_STYLES, PromptStyle, promptStyleFor } from './prompts/promptStyles';
 
 const MAX_RETRIES = 2;
 const MAX_API_RETRIES = 3;
@@ -73,6 +74,15 @@ class ProviderSemaphore {
 
 const semaphores: Record<string, ProviderSemaphore> = {};
 
+interface AgentRequest {
+    actionName: AgentActionName;
+    config: LLMConfig;
+    style: PromptStyle;
+    systemInstruction: string;
+    prompt: string;
+    responseSchema: object;
+}
+
 /** The library counts cached tokens as part of the prompt; the game counts, prices and shows the two apart. */
 function withoutCached(usage: LLMUsageMetadata): LLMUsageMetadata {
     return { ...usage, prompt: Math.max(0, usage.prompt - usage.cached) };
@@ -82,9 +92,10 @@ function withoutCached(usage: LLMUsageMetadata): LLMUsageMetadata {
  * LLMAgent - An AI agent powered by a Large Language Model.
  *
  * Key helpers:
- *   buildPrompt(ctx, ...sections) — assembles identity + base context + note + body sections
- *   queryLLMWithValidation()      — append-only multi-turn retry loop
- *   buildSystemInstruction()      — comprehensive game rules + strategy guide (built per-game)
+ *   prepareRequest()         — profile, prompt style, prompt and schema of one request
+ *   buildPrompt()            — assembles identity + base context + note + body sections
+ *   queryLLMWithValidation() — append-only multi-turn retry loop
+ *   buildSystemInstruction() — comprehensive game rules + strategy guide (built per-game, for each prompt style)
  */
 export class LLMAgent implements IAgent {
     public myRole: Role | null = null;
@@ -96,7 +107,9 @@ export class LLMAgent implements IAgent {
     public noteHistory: { round: number; note: string }[] = [];
     private lastAssessment = '';
     private lastStrategy = '';
-    public systemInstruction = '';
+    private systemInstructions: Record<PromptStyle['id'], string> = { reasoning: '', explanation: '' };
+    /** The style of the latest request, for the prompt view and the saved record. */
+    private lastStyleId: PromptStyle['id'] = 'reasoning';
     private _modelName = 'LLM';
     private _isThinking = signal(false);
     private tokenUsage: TokenUsage = {
@@ -139,7 +152,7 @@ export class LLMAgent implements IAgent {
     }
 
     getSystemInstruction(): string {
-        return this.systemInstruction;
+        return this.systemInstructions[this.lastStyleId];
     }
 
     constructor(
@@ -160,6 +173,7 @@ export class LLMAgent implements IAgent {
                 const cfg = configs.find(c => c.id === this.configId);
                 if (cfg) {
                     this._modelName = cfg.settings.modelId || cfg.name || cfg.provider;
+                    this.lastStyleId = promptStyleFor(cfg).id;
                     return;
                 }
             }
@@ -180,7 +194,10 @@ export class LLMAgent implements IAgent {
 
         // Build the comprehensive system instruction with full game rules
         // Night phase info (role, visible players) is embedded in system instruction — permanent for the game
-        this.systemInstruction = this.buildSystemInstruction(info);
+        this.systemInstructions = {
+            reasoning: this.buildSystemInstruction(info, PROMPT_STYLES.reasoning),
+            explanation: this.buildSystemInstruction(info, PROMPT_STYLES.explanation)
+        };
     }
 
     async onSystemMessage(message: string): Promise<void> {
@@ -194,11 +211,10 @@ export class LLMAgent implements IAgent {
         const nameIdFormatToId = new Map(
             Object.entries(context.playerNames).map(([id, name]) => [`${name}(${id})`, id])
         );
-        const prompt = this.buildPrompt(context, 'proposeTeam', ...getProposeTeamPrompt(context));
+        const request = await this.prepareRequest(context, 'proposeTeam', style => getProposeTeamPrompt(context, style));
 
         const result = await this.queryLLMWithValidation<ProposeTeamAction>(
-            prompt,
-            { responseSchema: getAgentResponseSchema('proposeTeam', this.i18n.translate('setup.languageName')) },
+            request,
             (parsed) => {
                 if (!parsed.action || !Array.isArray(parsed.action.teamMemberIds)) return 'Response must contain action.teamMemberIds array.';
 
@@ -229,11 +245,10 @@ export class LLMAgent implements IAgent {
                 if (new Set(parsed.action.teamMemberIds).size !== parsed.action.teamMemberIds.length) return 'Duplicate player IDs found.';
                 return null;
             },
-            'proposeTeam',
             onChunk as (chunk: string, field: string) => void
         );
 
-        result.promptText = prompt;
+        result.promptText = request.prompt;
         const teamNames = result.action.teamMemberIds.map(id => context.playerNames[id] || id).join(', ');
         this.history.push(this.i18n.translate('agent.proposal.history', {
             round: context.round,
@@ -243,26 +258,18 @@ export class LLMAgent implements IAgent {
     }
 
     async vote(context: VoteContext, onChunk?: (chunk: string, field: 'reasoning' | 'self_check' | 'situation_assessment' | 'action_strategy') => void): Promise<VoteAction> {
-        const prompt = this.buildPrompt(
-            context,
-            'vote',
-            ...getVotePrompt(context)
-        );
+        const request = await this.prepareRequest(context, 'vote', () => getVotePrompt(context));
 
         const result = await this.queryLLMWithValidation<VoteAction>(
-            prompt,
-            {
-                responseSchema: getAgentResponseSchema('vote', this.i18n.translate('setup.languageName'))
-            },
+            request,
             (parsed) => {
                 if (!parsed.action || typeof parsed.action.voteChoice !== 'boolean') return 'Response must contain action.voteChoice (boolean).';
                 return null;
             },
-            'vote',
             onChunk as (chunk: string, field: string) => void
         );
 
-        result.promptText = prompt;
+        result.promptText = request.prompt;
         const teamNames = context.proposedTeam.map(id => context.playerNames[id] || id).join(', ');
         const choice = result.action.voteChoice ? this.i18n.translate('agent.vote.approve') : this.i18n.translate('agent.vote.reject');
         this.history.push(this.i18n.translate('agent.vote.history', {
@@ -297,17 +304,14 @@ export class LLMAgent implements IAgent {
             return autoResult;
         }
 
-        const prompt = this.buildPrompt(
+        const request = await this.prepareRequest(
             context,
             'executeMission',
-            ...getExecuteMissionPrompt(context, this.name, this.id, this.i18n, this.myRole!, this.visiblePlayers, context.rolesInGame)
+            () => getExecuteMissionPrompt(context, this.name, this.id, this.i18n, this.myRole!, this.visiblePlayers, context.rolesInGame)
         );
 
         const result = await this.queryLLMWithValidation<MissionAction>(
-            prompt,
-            {
-                responseSchema: getAgentResponseSchema('executeMission', this.i18n.translate('setup.languageName'))
-            },
+            request,
             (parsed) => {
                 const teamInfo = ROLE_META[this.myRole!].team;
                 if (teamInfo === Team.Good && parsed.action?.playedMissionResult === false) {
@@ -316,11 +320,10 @@ export class LLMAgent implements IAgent {
                 if (!parsed.action || typeof parsed.action.playedMissionResult !== 'boolean') return 'Response must contain action.playedMissionResult (boolean).';
                 return null;
             },
-            'executeMission',
             onChunk as (chunk: string, field: string) => void
         );
 
-        result.promptText = prompt;
+        result.promptText = request.prompt;
         const resStr = result.action.playedMissionResult ? this.i18n.translate('board.success') : this.i18n.translate('board.fail');
         this.history.push(this.i18n.translate('agent.mission.historyPlayed', {
             round: context.round,
@@ -337,15 +340,14 @@ export class LLMAgent implements IAgent {
         // Filter roundEvents to include assassination discussion for buildPrompt
         const assassinationEvents = context.allEvents.filter(e => e.type === 'DISCUSSION' && e.phase === 'ASSASSINATION_DISCUSSION');
 
-        const prompt = this.buildPrompt(
+        const request = await this.prepareRequest(
             { ...context, round: context.round + 1, roundEvents: assassinationEvents },
             'assassinate',
-            getAssassinatePrompt(context)
+            style => [getAssassinatePrompt(context, style)]
         );
 
         const result = await this.queryLLMWithValidation<AssassinateAction>(
-            prompt,
-            { responseSchema: getAgentResponseSchema('assassinate', this.i18n.translate('setup.languageName')) },
+            request,
             (parsed) => {
                 if (!parsed.action || typeof parsed.action.targetId !== 'string') return 'Response must contain action.targetId (string).';
 
@@ -357,11 +359,10 @@ export class LLMAgent implements IAgent {
                 if (!validIds.has(parsed.action.targetId)) return `Invalid target player ID: ${parsed.action.targetId}. Valid: ${context.goodPlayerIds.join(', ')}`;
                 return null;
             },
-            'assassinate',
             onChunk as (chunk: string, field: string) => void
         );
 
-        result.promptText = prompt;
+        result.promptText = request.prompt;
         return result;
     }
 
@@ -374,17 +375,14 @@ export class LLMAgent implements IAgent {
             .map(([id, name]) => `${name}(${id})`)
             .join(', ');
 
-        const prompt = this.buildPrompt(
+        const request = await this.prepareRequest(
             context,
             'speak',
-            ...getSpeakPrompt(context, this.i18n, this.myRole!, this.name, this.id)
+            style => getSpeakPrompt(context, style, this.i18n, this.myRole!, this.name, this.id)
         );
 
         const result = await this.queryLLMWithValidation<SpeechAct>(
-            prompt,
-            {
-                responseSchema: getAgentResponseSchema('speak', this.i18n.translate('setup.languageName'))
-            },
+            request,
             (parsed) => {
                 if (!parsed.action || typeof parsed.action.speech !== 'string' || typeof parsed.action.readyToVote !== 'boolean') {
                     return 'Response must contain action (with speech and readyToVote).';
@@ -398,11 +396,10 @@ export class LLMAgent implements IAgent {
 
                 return 'Response must contain a non-empty speech string OR action.readyToVote: true.';
             },
-            'speak',
             onChunk as (chunk: string, field: string) => void
         );
 
-        result.promptText = prompt;
+        result.promptText = request.prompt;
         const hasSpeech = result.action.speech && result.action.speech.trim().length > 0;
         if (hasSpeech) {
             this.history.push(this.i18n.translate('agent.discussion.historySpoke', {
@@ -425,15 +422,10 @@ export class LLMAgent implements IAgent {
             .map(id => `${context.playerNames[id] || id}(${id})`)
             .join(', ');
 
-        const prompt = this.buildPrompt(
-            context,
-            'useExcalibur',
-            ...getUseExcaliburPrompt(context)
-        );
+        const request = await this.prepareRequest(context, 'useExcalibur', () => getUseExcaliburPrompt(context));
 
         const result = await this.queryLLMWithValidation<{ targetId: string | null; situation_assessment: string; action_strategy: string; reasoning: string; self_check: string; thought?: string }>(
-            prompt,
-            { responseSchema: getAgentResponseSchema('useExcalibur', this.i18n.translate('setup.languageName')) },
+            request,
             (parsed) => {
                 if (parsed.targetId !== null) {
                     // Allow models to return player names instead of IDs
@@ -446,7 +438,6 @@ export class LLMAgent implements IAgent {
                 }
                 return null;
             },
-            'useExcalibur',
             onChunk as (chunk: string, field: string, metadata?: LLMUsageMetadata) => void
         );
         return result;
@@ -456,15 +447,10 @@ export class LLMAgent implements IAgent {
         const validIds = new Set(Object.keys(context.playerNames));
         const nameToId = new Map(Object.entries(context.playerNames).map(([id, name]) => [name, id]));
 
-        const prompt = this.buildPrompt(
-            context,
-            'useLadyOfTheLake',
-            ...getUseLadyOfTheLakePrompt(context)
-        );
+        const request = await this.prepareRequest(context, 'useLadyOfTheLake', () => getUseLadyOfTheLakePrompt(context));
 
         const result = await this.queryLLMWithValidation<{ targetId: string; situation_assessment: string; action_strategy: string; reasoning: string; self_check: string; thought?: string }>(
-            prompt,
-            { responseSchema: getAgentResponseSchema('useLadyOfTheLake', this.i18n.translate('setup.languageName')) },
+            request,
             (parsed) => {
                 if (!parsed.targetId) return 'Must provide targetId.';
 
@@ -478,27 +464,24 @@ export class LLMAgent implements IAgent {
 
                 return null;
             },
-            'useLadyOfTheLake',
             onChunk as (chunk: string, field: string, metadata?: LLMUsageMetadata) => void
         );
         return result;
     }
 
     async updateNote(context: NoteContext, onChunk?: (chunk: string, field: 'reasoning' | 'thought' | 'self_check' | 'situation_assessment' | 'action_strategy', metadata?: LLMUsageMetadata) => void): Promise<string> {
-        const prompt = this.buildPrompt(
+        const request = await this.prepareRequest(
             context,
             'updateNote',
-            ...getUpdateNotePrompt(context, this.myRole!, this.note, this.history, this.i18n, this.visiblePlayers, this.intelSummary)
+            style => getUpdateNotePrompt(context, style, this.myRole!, this.note, this.history, this.i18n, this.visiblePlayers, this.intelSummary)
         );
 
         const result = await this.queryLLMWithValidation<{ newNote: string; situation_assessment: string; action_strategy: string; reasoning: string; self_check: string; thought?: string }>(
-            prompt,
-            { responseSchema: getAgentResponseSchema('updateNote', this.i18n.translate('setup.languageName')) },
+            request,
             (parsed) => {
                 if (!parsed.newNote || typeof parsed.newNote !== 'string') return 'Response must contain newNote (string).';
                 return null;
             },
-            'updateNote',
             onChunk as (chunk: string, field: string, metadata?: LLMUsageMetadata) => void
         );
 
@@ -533,18 +516,14 @@ export class LLMAgent implements IAgent {
         };
 
         const instruction = getShareGameReflectionPrompt(context, this.myRole!, this.name, this.id, this.note, this.i18n);
-        const prompt = this.buildPrompt(baseCtx, 'shareGameReflection', instruction);
+        const request = await this.prepareRequest(baseCtx, 'shareGameReflection', () => [instruction]);
 
         const result = await this.queryLLMWithValidation<{ reflection: string; self_check: string; reasoning: string; situation_assessment: string; action_strategy: string; thought?: string }>(
-            prompt,
-            {
-                responseSchema: getAgentResponseSchema('shareGameReflection', this.i18n.translate('setup.languageName'))
-            },
+            request,
             (parsed) => {
                 if (!parsed.reflection || typeof parsed.reflection !== 'string') return 'Response must contain reflection (string).';
                 return null;
             },
-            'shareGameReflection',
             onChunk as (chunk: string, field: string, metadata?: LLMUsageMetadata) => void
         );
 
@@ -555,7 +534,7 @@ export class LLMAgent implements IAgent {
             situation_assessment: result.situation_assessment,
             action_strategy: result.action_strategy,
             thought: result.thought,
-            promptText: prompt,
+            promptText: request.prompt,
             retryLogs: result.retryLogs
         };
     }
@@ -564,11 +543,23 @@ export class LLMAgent implements IAgent {
     //  Private Helpers
     // =========================================================================
 
-    /**
-     * Build a prompt with standard preamble: identity + base game context + note + body sections.
-     * All phase methods should use this to ensure consistent context injection.
-     */
-    public buildPrompt(ctx: BaseGameContext, actionName?: AgentActionName, ...sections: string[]): string {
+    /** The profile can be edited during a game, so every part that depends on the model comes from one read of it. */
+    private async prepareRequest(ctx: BaseGameContext, actionName: AgentActionName, getSections: (style: PromptStyle) => string[]): Promise<AgentRequest> {
+        const config = await this.getConfig();
+        const style = promptStyleFor(config);
+        this.lastStyleId = style.id;
+        return {
+            actionName,
+            config,
+            style,
+            systemInstruction: this.systemInstructions[style.id],
+            prompt: this.buildPrompt(ctx, actionName, style, getSections(style)),
+            responseSchema: getAgentResponseSchema(actionName, this.i18n.translate('setup.languageName'), style)
+        };
+    }
+
+    /** Build a prompt with standard preamble: identity + base game context + note + body sections. */
+    private buildPrompt(ctx: BaseGameContext, actionName: AgentActionName, style: PromptStyle, sections: string[]): string {
         const teamInfo = ROLE_META[this.myRole!].team;
         const myTeamText = teamInfo === Team.Good ? 'Good (Blue)' : 'Evil (Red)';
 
@@ -689,21 +680,15 @@ export class LLMAgent implements IAgent {
         ].join('\n');
 
 
-        const actionInstructions = sections.filter(s => s !== '');
-
-        if (actionName) {
-            const lang = this.i18n.translate('setup.languageName');
-            actionInstructions.push(getResponseFormatPrompt(actionName, lang));
-        }
-
         return [
             identity,
             visibleInfo,
             noteBlock,
             analysisBlock,
             baseContext,
-            actionInstructions.length > 0 ? `[CURRENT ACTION INSTRUCTIONS]` : '',
-            ...actionInstructions
+            `[CURRENT ACTION INSTRUCTIONS]`,
+            ...sections,
+            getResponseFormatPrompt(actionName, this.i18n.translate('setup.languageName'), style)
         ].filter(s => s !== '').join('\n\n');
     }
 
@@ -798,15 +783,15 @@ export class LLMAgent implements IAgent {
     /**
      * Build a comprehensive system instruction based on the game state.
      * Written in English for token efficiency. Chat/Note output uses this.lang.
-     * This instruction is identical for ALL AI participants to maximize provider-side caching.
+     * This instruction is identical for ALL AI participants with the same prompt style to maximize provider-side caching.
      */
-    private buildSystemInstruction(info: NightPhaseInfo): string {
+    private buildSystemInstruction(info: NightPhaseInfo, style: PromptStyle): string {
         const uniqueRoles = [...new Set(info.rolesInGame)];
 
         const sections: string[] = [];
 
         // ==== §1 GAME OVERVIEW ====
-        sections.push(getGameOverViewPrompt(info));
+        sections.push(getGameOverViewPrompt(info, style));
 
         // ==== §2 GAME RULES ====
         sections.push(getGameRulePrompt(info));
@@ -847,7 +832,7 @@ export class LLMAgent implements IAgent {
 
         // ==== §12 OUTPUT FORMAT ====
         const lang = this.i18n.translate('setup.languageName');
-        sections.push(getOutputFormatPrompt(lang));
+        sections.push(getOutputFormatPrompt(lang, style));
 
         return sections.join('\n\n');
     }
@@ -863,16 +848,13 @@ export class LLMAgent implements IAgent {
      *
      * @returns parsed result if valid, or null if all attempts fail.
      */
-    public async queryLLMWithValidation<T>(
-        prompt: string,
-        config: LLMGenerateConfig,
+    private async queryLLMWithValidation<T>(
+        request: AgentRequest,
         validate: (parsed: T) => string | null,
-        actionName: string,
         onFieldChunk?: (chunk: string, field: string, metadata?: LLMUsageMetadata) => void
     ): Promise<T & { thought?: string, retryLogs?: string[] }> {
-        const llmConfig = await this.getConfig();
-        const provider = await this.getProvider(llmConfig);
-        const contents: LLMContent[] = [{ role: 'user', parts: [{ text: prompt }] }];
+        const provider = await this.getProvider(request.config);
+        const contents: LLMContent[] = [{ role: 'user', parts: [{ text: request.prompt }] }];
         const retryLogs: string[] = [];
 
         this._isThinking.set(true);
@@ -890,7 +872,7 @@ export class LLMAgent implements IAgent {
                     onFieldChunk('', 'reflection');
                 }
 
-                const { fullText: responseText, thoughtText } = await this.streamLLM(provider, llmConfig, contents, config, onFieldChunk, retryLogs);
+                const { fullText: responseText, thoughtText } = await this.streamLLM(provider, request, contents, onFieldChunk, retryLogs);
 
                 // Append model's response to conversation history (internal to this query session)
                 contents.push({ role: 'model', parts: [{ text: responseText }] });
@@ -902,8 +884,7 @@ export class LLMAgent implements IAgent {
                         const anyParsed = parsed as any;
                         if (anyParsed.situation_assessment) this.lastAssessment = anyParsed.situation_assessment;
                         if (anyParsed.action_strategy) this.lastStrategy = anyParsed.action_strategy;
-                        // Records and replays keep the model's `explanation` under `reasoning`.
-                        return { ...parsed, reasoning: anyParsed.explanation, thought: thoughtText, retryLogs: retryLogs.length > 0 ? retryLogs : undefined };
+                        return { ...parsed, reasoning: anyParsed[request.style.reasoningField], thought: thoughtText, retryLogs: retryLogs.length > 0 ? retryLogs : undefined };
                     }
 
                     // Invalid — append correction and retry
@@ -939,7 +920,7 @@ export class LLMAgent implements IAgent {
             }
 
             console.error(`[LLMAgent:${this.name}] All ${MAX_RETRIES + 1} attempts failed for prompt.`);
-            throw new AgentFatalError(this.id, this.name, actionName, lastError);
+            throw new AgentFatalError(this.id, this.name, request.actionName, lastError);
         } finally {
             this._isThinking.set(false);
         }
@@ -962,13 +943,14 @@ export class LLMAgent implements IAgent {
     }
 
     /** Stream a response from the provider given a conversation. */
-    private async streamLLM(provider: LLMProvider, config: LLMConfig, contents: LLMContent[], genConfig: LLMGenerateConfig, onFieldChunk?: (chunk: string, field: string, metadata?: LLMUsageMetadata) => void, retryLogs: string[] = []): Promise<{ fullText: string, thoughtText: string }> {
+    private async streamLLM(provider: LLMProvider, request: AgentRequest, contents: LLMContent[], onFieldChunk?: (chunk: string, field: string, metadata?: LLMUsageMetadata) => void, retryLogs: string[] = []): Promise<{ fullText: string, thoughtText: string }> {
         let fullText = '';
         let thoughtText = '';
         let finalUsageMetadata: LLMUsageMetadata | undefined;
         let streamSucceeded = false;
 
-        const llmConfig = config;
+        const llmConfig = request.config;
+        const reasoningMarker = `"${request.style.reasoningField}": "`;
         // Use baseUrl as the mutex key if available, otherwise fallback to provider name
         const mutexKey = llmConfig.settings?.baseUrl || llmConfig.provider || 'default';
         const maxConcurrentRequests = llmConfig.settings?.maxConcurrentRequests ?? 1;
@@ -996,7 +978,7 @@ export class LLMAgent implements IAgent {
                     thoughtText = ''; // Reset on retry
                     finalUsageMetadata = undefined; // Reset usage metadata on each retry attempt
                     streamSucceeded = false;
-                    const stream = provider.generateContentStream(config.settings, contents, this.systemInstruction, genConfig);
+                    const stream = provider.generateContentStream(llmConfig.settings, contents, request.systemInstruction, { responseSchema: request.responseSchema });
 
                     // Simple state machine to extract fields during streaming
                     let currentField: string | null = null;
@@ -1026,7 +1008,7 @@ export class LLMAgent implements IAgent {
                                         const speechIndex = fullText.indexOf('"speech": "', lastReportedLength);
                                         const messageIndex = fullText.indexOf('"message": "', lastReportedLength);
                                         const reflectionIndex = fullText.indexOf('"reflection": "', lastReportedLength);
-                                        const explanationIndex = fullText.indexOf('"explanation": "', lastReportedLength);
+                                        const reasoningIndex = fullText.indexOf(reasoningMarker, lastReportedLength);
                                         const assessmentIndex = fullText.indexOf('"situation_assessment": "', lastReportedLength);
                                         const strategyIndex = fullText.indexOf('"action_strategy": "', lastReportedLength);
                                         const selfCheckIndex = fullText.indexOf('"self_check": "', lastReportedLength);
@@ -1038,7 +1020,7 @@ export class LLMAgent implements IAgent {
                                         if (speechIndex !== -1 && speechIndex < minIndex) { minIndex = speechIndex; field = 'speech'; offset = 11; }
                                         if (messageIndex !== -1 && messageIndex < minIndex) { minIndex = messageIndex; field = 'message'; offset = 12; }
                                         if (reflectionIndex !== -1 && reflectionIndex < minIndex) { minIndex = reflectionIndex; field = 'reflection'; offset = 15; }
-                                        if (explanationIndex !== -1 && explanationIndex < minIndex) { minIndex = explanationIndex; field = 'reasoning'; offset = 16; }
+                                        if (reasoningIndex !== -1 && reasoningIndex < minIndex) { minIndex = reasoningIndex; field = 'reasoning'; offset = reasoningMarker.length; }
                                         if (assessmentIndex !== -1 && assessmentIndex < minIndex) { minIndex = assessmentIndex; field = 'situation_assessment'; offset = 25; }
                                         if (strategyIndex !== -1 && strategyIndex < minIndex) { minIndex = strategyIndex; field = 'action_strategy'; offset = 20; }
                                         if (selfCheckIndex !== -1 && selfCheckIndex < minIndex) { minIndex = selfCheckIndex; field = 'self_check'; offset = 15; }

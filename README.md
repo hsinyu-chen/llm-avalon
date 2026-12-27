@@ -132,7 +132,7 @@ This layer acts as the source of truth, completely agnostic of AI integration. I
 Acting as the intermediary bridge between the game logic and external LLMs, it regulates what the AI knows and how it decides (`agent.interface.ts`).
 * **Agent Entities (`IAgent`)**: Exposes asynchronous lifecycle hooks like `onNightPhase`, `vote`, and `speak`.
 * **State Contexts (Contexts)**: Dynamically scopes the visibility of game information depending on the phase via `BaseGameContext`, `VoteContext`, etc., to prevent cheating.
-* **Decision Constrains (Actions)**: All agent responses return a persona note (`self_check`), a short `explanation` of the decision, a `situation_assessment` of the other players and a plan (`action_strategy`) before the specific `action` properties.
+* **Decision Constrains (Actions)**: Before the specific `action` properties, all agent responses return a persona check (`self_check`), the thinking behind the action, a `situation_assessment` of the other players and a plan (`action_strategy`). Most models write their thinking as a Chain-of-Thought (CoT) in `reasoning`. Claude refuses requests that ask for its reasoning, and GPT-6.2 answers them with a note that it does not share any. These models (providers `claude` and `openai-responses`, a model id that contains "claude" or begins with "gpt-5" or "gpt-6", also behind a vendor prefix such as "openai/") write a short `explanation` of their decision instead. The game stores both as `reasoning`.
 
 ### 3. LLM Provider System
 The library [hcs-llm-monorepo](https://github.com/hsinyu-chen/hcs-llm-monorepo) abstracts away the complexities of different AI services (Gemini, Claude, OpenAI, OpenAI-compatible servers, llama.cpp) into a unified interface standard (`llm-provider.ts`).
@@ -175,11 +175,13 @@ The `agents/` directory is the core of LLM behavior tuning. `LLMAgent` (`llm-age
 src/app/agents/
 ├── llm-agent.ts               # IAgent implementation for LLMs
 │   ├── buildSystemInstruction()  # Assembles permanent system prompt (game rules & strategy)
+│   ├── prepareRequest()          # Picks the prompt style and builds everything one request sends
 │   ├── buildPrompt()             # Assembles per-action dynamic prompt (identity + intel + note)
 │   └── queryLLMWithValidation()  # Append-only multi-turn retry + JSON stream parsing
 │
-├── prompts/                   # 23 modular prompt template files
+├── prompts/                   # 24 modular prompt template files
 │   ├── schemas.ts             # ★ Centralized JSON Schema registry (enforces structured output)
+│   ├── promptStyles.ts        # ★ Answer fields and texts for models that write reasoning or an explanation
 │   ├── getSpeakPrompt.ts      #   Discussion phase instructions (largest, 15KB)
 │   ├── getRoleSpecificStrategiesPrompt.ts  # Per-role strategy guides
 │   ├── getVotePrompt.ts / getExecuteMissionPrompt.ts / ...
@@ -193,13 +195,13 @@ src/app/agents/
 
 Every LLM call follows this two-layer structure:
 
-**System Instruction** (built once per game in `buildSystemInstruction()`):
+**System Instruction** (built once per game for each prompt style in `buildSystemInstruction()`):
 > §1 Game Overview → §2 Game Rules → §3 Character Abilities → §4 Expansion Rules → §5 Critical Behavioral Rules → §6 Faction Strategies → §7 Role-Specific Strategies → §8 Phase-Specific Hints → §9 Discussion Tactics → §10 Communication Channels → §11 Output Format
 
 **User Prompt** (built per action via `buildPrompt()`):
 > `[PRIVATE DATA - IDENTITY]` → `[PRIVATE DATA - SECRET INTEL]` → `[PRIVATE DATA - YOUR GAME NOTE]` → `[PRIVATE DATA - YOUR LAST ASSESSMENT AND PLAN]` → `[PUBLIC DATA - COMMON KNOWLEDGE]` → `[CURRENT ACTION INSTRUCTIONS + JSON Schema]`
 
-> **Design Note**: The System Instruction intentionally excludes role-specific identity to maximize provider-side KV cache sharing across all agents in the same game. Role identity is injected per-action in the User Prompt.
+> **Design Note**: The System Instruction intentionally excludes role-specific identity to maximize provider-side KV cache sharing across all agents with the same prompt style in the same game. Role identity is injected per-action in the User Prompt.
 
 ### Full Directory Structure
 
@@ -210,7 +212,7 @@ src/app/
 │   ├── llm-agent.ts           #   LLM agent core (prompt assembly + retry logic)
 │   ├── human-agent.ts         #   Human player
 │   ├── random-agent.ts        #   Random agent (testing)
-│   └── prompts/               #   23 modular prompt templates + schemas
+│   └── prompts/               #   24 modular prompt templates + schemas
 │
 ├── services/
 │   ├── game-engine.service.ts         # ★ Game engine (state machine + main loop, 105KB)
