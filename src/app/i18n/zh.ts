@@ -217,20 +217,20 @@ export const zhTW = {
         mission: {
             goodSuccessReasoning: '身為好人陣營，我必須出成功牌。',
             goodSuccessCheck: '我是位在任務中的好人玩家。',
-            historyPlayed: '[Mission Round {{round}}] 你私下出了一張 {{result}} 牌。你的理由：「{{reasoning}}」',
+            historyPlayed: '[Mission Round {{round}}] 你私下出了一張 {{result}} 牌。',
             historyGoodMustSuccess: '[Mission Round {{round}}] {{msg}}'
         },
         proposal: {
-            history: '[Proposal Round {{round}}] 你提議的人選：[{{names}}]。你的理由：「{{reasoning}}」'
+            history: '[Proposal Round {{round}}] 你提議的人選：[{{names}}]。'
         },
         vote: {
-            history: '[Vote Round {{round}}] 你對隊伍 [{{names}}] 投了「{{choice}}」。你的理由：「{{reasoning}}」',
+            history: '[Vote Round {{round}}] 你對隊伍 [{{names}}] 投了「{{choice}}」。',
             approve: '贊成',
             reject: '反對'
         },
         discussion: {
-            historySpoke: '[Discussion Round {{round}}] 你發言：*{{speech}}*。你這個行動背後的理由：「{{reasoning}}」',
-            historyPassed: '[Discussion Round {{round}}] 你跳過了發言。你這個行動背後的理由：「{{reasoning}}」'
+            historySpoke: '[Discussion Round {{round}}] 你發言：*{{speech}}*',
+            historyPassed: '[Discussion Round {{round}}] 你跳過了發言。'
         },
         reflection: {
             selfCheck: '我是 {{name}} ({{id}})。[{{reflection}}]'

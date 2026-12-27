@@ -592,14 +592,14 @@ export class LLMAgent implements IAgent {
         ].join('\n');
 
         const noteBlock = [
-            `[PRIVATE DATA - YOUR PERSONAL NOTE]`,
+            `[PRIVATE DATA - YOUR GAME NOTE]`,
             `### Your Note`,
             this.note || '_empty_'
         ].join('\n');
 
         const analysisBlock = (this.lastAssessment || this.lastStrategy)
             ? [
-                `[PRIVATE DATA - YOUR ANALYSIS LAST TIME YOU SPEAK]`,
+                `[PRIVATE DATA - YOUR LAST ASSESSMENT AND PLAN]`,
                 `### Latest Assessment`,
                 this.lastAssessment || 'N/A',
                 '',
@@ -899,11 +899,11 @@ export class LLMAgent implements IAgent {
                     const parsed = parse(responseText) as T;
                     const error = validate(parsed);
                     if (!error) {
-                        // Store internal thoughts for context maintenance
                         const anyParsed = parsed as any;
                         if (anyParsed.situation_assessment) this.lastAssessment = anyParsed.situation_assessment;
                         if (anyParsed.action_strategy) this.lastStrategy = anyParsed.action_strategy;
-                        return { ...parsed, thought: thoughtText, retryLogs: retryLogs.length > 0 ? retryLogs : undefined };
+                        // Records and replays keep the model's `explanation` under `reasoning`.
+                        return { ...parsed, reasoning: anyParsed.explanation, thought: thoughtText, retryLogs: retryLogs.length > 0 ? retryLogs : undefined };
                     }
 
                     // Invalid — append correction and retry
@@ -1026,7 +1026,7 @@ export class LLMAgent implements IAgent {
                                         const speechIndex = fullText.indexOf('"speech": "', lastReportedLength);
                                         const messageIndex = fullText.indexOf('"message": "', lastReportedLength);
                                         const reflectionIndex = fullText.indexOf('"reflection": "', lastReportedLength);
-                                        const reasoningIndex = fullText.indexOf('"reasoning": "', lastReportedLength);
+                                        const explanationIndex = fullText.indexOf('"explanation": "', lastReportedLength);
                                         const assessmentIndex = fullText.indexOf('"situation_assessment": "', lastReportedLength);
                                         const strategyIndex = fullText.indexOf('"action_strategy": "', lastReportedLength);
                                         const selfCheckIndex = fullText.indexOf('"self_check": "', lastReportedLength);
@@ -1038,7 +1038,7 @@ export class LLMAgent implements IAgent {
                                         if (speechIndex !== -1 && speechIndex < minIndex) { minIndex = speechIndex; field = 'speech'; offset = 11; }
                                         if (messageIndex !== -1 && messageIndex < minIndex) { minIndex = messageIndex; field = 'message'; offset = 12; }
                                         if (reflectionIndex !== -1 && reflectionIndex < minIndex) { minIndex = reflectionIndex; field = 'reflection'; offset = 15; }
-                                        if (reasoningIndex !== -1 && reasoningIndex < minIndex) { minIndex = reasoningIndex; field = 'reasoning'; offset = 14; }
+                                        if (explanationIndex !== -1 && explanationIndex < minIndex) { minIndex = explanationIndex; field = 'reasoning'; offset = 16; }
                                         if (assessmentIndex !== -1 && assessmentIndex < minIndex) { minIndex = assessmentIndex; field = 'situation_assessment'; offset = 25; }
                                         if (strategyIndex !== -1 && strategyIndex < minIndex) { minIndex = strategyIndex; field = 'action_strategy'; offset = 20; }
                                         if (selfCheckIndex !== -1 && selfCheckIndex < minIndex) { minIndex = selfCheckIndex; field = 'self_check'; offset = 15; }
@@ -1099,6 +1099,7 @@ export class LLMAgent implements IAgent {
                         error?.status === 429 ||
                         error?.status === 503 ||
                         error?.status === 504 ||
+                        error?.status === 529 || // Claude's "overloaded"
                         errorMsg.includes('429') ||
                         errorMsg.includes('503') ||
                         errorMsg.includes('RESOURCE_EXHAUSTED') ||
@@ -1137,21 +1138,14 @@ export class LLMAgent implements IAgent {
         this.tokenUsage.cachedTokens += metadata.cached || 0;
 
         try {
-            const config = await this.getConfig();
-            const provider = await this.getProvider(config);
+            const getRates = await this.llmManager.getPricing(await this.getConfig());
+            const rates = getRates(metadata.prompt + metadata.cached);
+            const inputPrice = rates.input;
+            const outputPrice = rates.output;
+            const cachedPrice = rates.cached ?? rates.input
 
-            const models = await provider.getAvailableModels(config.settings);
-            const modelDef = models.find(m => m.id === config.settings.modelId);
-
-            if (modelDef) {
-                const rates = modelDef.getRates(metadata.prompt + metadata.cached);
-                const inputPrice = rates.input;
-                const outputPrice = rates.output;
-                const cachedPrice = rates.cached ?? rates.input
-
-                const cost = ((metadata.prompt || 0) * inputPrice + (metadata.cached || 0) * cachedPrice + (metadata.candidates || 0) * outputPrice) / 1000000;
-                this.tokenUsage.totalCost += cost;
-            }
+            const cost = ((metadata.prompt || 0) * inputPrice + (metadata.cached || 0) * cachedPrice + (metadata.candidates || 0) * outputPrice) / 1000000;
+            this.tokenUsage.totalCost += cost;
         } catch (e) {
             console.error(`[LLMAgent:${this.name}] Failed to update token cost`, e);
         }

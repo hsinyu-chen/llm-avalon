@@ -41,11 +41,7 @@ export class GameSetupComponent {
     llmConfigs = this.llmManager.configs;
 
     getAgentCostEstimate(configId: string) {
-        if (!configId) return null;
-        const config = this.llmConfigs().find(c => c.id === configId);
-        if (!config) return null;
-
-        return this.prediction.getCostFromConfig(config);
+        return this.prediction.getCostEstimate(configId);
     }
 
     playerAgents = linkedSignal<number, PlayerAgentConfig[]>({

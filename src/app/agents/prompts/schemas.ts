@@ -19,30 +19,20 @@ export type AgentActionName =
     | 'updateNote'
     | 'shareGameReflection';
 
-/**
- * Base properties required in almost all agent responses.
- * These are internal thoughts that help the agent reason before acting.
- */
-const BASE_PROPERTIES = (langName: string) => ({
-    self_check: {
-        type: 'string',
-        description: `Your persona re-check. (in 2~5 sentences). MUST BE IN: ${langName}`
-    },
-    reasoning: {
-        type: 'string',
-        description: `Internal chain-of-thought analysis for the current action. (in 2~5 sentences). MUST BE IN: ${langName}`
-    },
-    situation_assessment: {
-        type: 'string',
-        description: `Subjective analysis of other players' behaviors and alignments. (⚠️ STRICTLY PROHIBITED to record game rules, faction counts, or scores here). (in 2~5 sentences). MUST BE IN: ${langName}`
-    },
-    action_strategy: {
-        type: 'string',
-        description: `Your planned approach for the next few turns based on your assessment. (in 2~5 sentences). MUST BE IN: ${langName}`
-    }
-});
+/** The fields before the action in every answer. Claude refuses a request that asks it to write out its reasoning, so they ask for game content only. */
+export const ANSWER_FIELDS = {
+    self_check: 'Persona note: the character you play, with your name, your side and the face you show the table.',
+    explanation: 'Short explanation of this answer: what you decided to do, say or write down, and which events of the game (votes, missions, statements), if any, support it.',
+    situation_assessment: 'Assessment of the other players: what each did or said that stands out, and which side they are probably on. (⚠️ STRICTLY PROHIBITED to record game rules, faction counts, or scores here)',
+    action_strategy: 'Your plan for the next few turns: what you want to achieve and how, including your defence against suspicion.'
+};
 
-const BASE_REQUIRED = ['self_check', 'reasoning', 'situation_assessment', 'action_strategy'];
+export const ANSWER_FIELD_NAMES = Object.keys(ANSWER_FIELDS);
+
+const BASE_PROPERTIES = (langName: string) => Object.fromEntries(Object.entries(ANSWER_FIELDS).map(([name, meaning]) => [
+    name,
+    { type: 'string', description: `${meaning} (in 2~5 sentences). MUST BE IN: ${langName}` }
+]));
 
 /**
  * Registry of action-specific schema parts.
@@ -83,7 +73,7 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 required: ['speech', 'readyToVote', 'pass_hidden_signal']
             }
         },
-        required: [...BASE_REQUIRED, 'action']
+        required: [...ANSWER_FIELD_NAMES, 'action']
     }),
 
     vote: (langName) => ({
@@ -101,7 +91,7 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 required: ['voteChoice']
             }
         },
-        required: [...BASE_REQUIRED, 'action']
+        required: [...ANSWER_FIELD_NAMES, 'action']
     }),
 
     proposeTeam: (langName) => ({
@@ -120,7 +110,7 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 required: ['teamMemberIds']
             }
         },
-        required: [...BASE_REQUIRED, 'action']
+        required: [...ANSWER_FIELD_NAMES, 'action']
     }),
 
     executeMission: (langName) => ({
@@ -138,7 +128,7 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 required: ['playedMissionResult']
             }
         },
-        required: [...BASE_REQUIRED, 'action']
+        required: [...ANSWER_FIELD_NAMES, 'action']
     }),
 
     assassinate: (langName) => ({
@@ -156,7 +146,7 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 required: ['targetId']
             }
         },
-        required: [...BASE_REQUIRED, 'action']
+        required: [...ANSWER_FIELD_NAMES, 'action']
     }),
 
     useExcalibur: (langName) => ({
@@ -170,7 +160,7 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 description: 'The player ID whose mission card to flip, or null to skip using Excalibur.'
             }
         },
-        required: [...BASE_REQUIRED, 'targetId']
+        required: [...ANSWER_FIELD_NAMES, 'targetId']
     }),
 
     useLadyOfTheLake: (langName) => ({
@@ -183,20 +173,20 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 description: 'The player ID of the player you want to inspect for alignment.'
             }
         },
-        required: [...BASE_REQUIRED, 'targetId']
+        required: [...ANSWER_FIELD_NAMES, 'targetId']
     }),
 
     updateNote: (langName) => ({
         type: 'object',
-        description: 'Updated personal note',
+        description: 'Updated game note',
         properties: {
             ...BASE_PROPERTIES(langName),
             newNote: {
                 type: 'string',
-                description: `Your complete updated personal note. This will REPLACE your old note. MUST BE IN: ${langName}`
+                description: `Your complete updated game note. This will REPLACE your old note. MUST BE IN: ${langName}`
             }
         },
-        required: [...BASE_REQUIRED, 'newNote']
+        required: [...ANSWER_FIELD_NAMES, 'newNote']
     }),
 
     shareGameReflection: (langName) => ({
@@ -209,7 +199,7 @@ const ACTION_SCHEMAS: Record<AgentActionName, (langName: string) => any> = {
                 description: `Your public reflection on the game. MUST BE IN: ${langName}`
             }
         },
-        required: [...BASE_REQUIRED, 'reflection']
+        required: [...ANSWER_FIELD_NAMES, 'reflection']
     })
 };
 

@@ -1,6 +1,7 @@
 import { SpeakContext } from '../../models/agent.interface';
 import { Role, ROLE_META, Team } from '../../models/role';
 import { I18nService } from '../../i18n/i18n.service';
+import { ANSWER_FIELD_NAMES } from './schemas';
 
 export function getSpeakPrompt(context: SpeakContext, i18n: I18nService, role: Role, name: string, id: string): string[] {
     const teamNamesStr = context.proposedTeam.length > 0
@@ -99,7 +100,7 @@ ${directive}
     // Special: Leader explains their choice in the first speech of round 1
     const isFirstLeaderSpeech = context.discussionRound === 1 && context.leaderId === id && context.phase === 'DISCUSSION';
     const leaderExplanationPrompt = isFirstLeaderSpeech
-        ? `\n📢 AS THE LEADER: You just proposed this team. You MUST include a brief explanation of your reasoning for picking these specific players in your message.` : '';
+        ? `\n📢 AS THE LEADER: You just proposed this team. You MUST include a brief explanation of why you picked these specific players in your message.` : '';
 
     // Special: Round 1 sanity check + first-round strategy
     const roundOneHint = (context.round === 1 && isPreVote)
@@ -107,7 +108,7 @@ ${directive}
 💡 ROUND 1 STRATEGY — ACTIVELY QUESTION THE PROPOSAL: Since no one has any track record yet, the leader's proposal is the FIRST piece of behavioral data in the game. Pay attention to the composition:
   • Picking yourself and adjacent seated players is a natural, random-looking choice for Round 1 — this is relatively normal.
   • However, if the leader SKIPS nearby players to pick specific non-adjacent players scattered around the table, this could indicate the leader has Night Phase intel (e.g., Evil players knowing allies, Merlin avoiding known Evil, or Percival protecting a Merlin candidate).
-  • Regardless of the pattern, you are ENCOURAGED to question the leader's reasoning. Ask WHY they chose those specific players — their explanation (or inability to explain) is valuable information for everyone.`
+  • Regardless of the pattern, you are ENCOURAGED to question the leader's choice. Ask WHY they chose those specific players — their explanation (or inability to explain) is valuable information for everyone.`
         : '';
 
     // Anti-fantasy: remind LLM of the fixed team size (Only for pre-vote/discussion)
@@ -190,14 +191,13 @@ This is the LAST possible vote for this round. If this team is rejected, **EVIL 
         `- **Receiver Success**: 80% chance the target actually notices it.`,
         `- **Instructions**: Actively evaluate the game state. If a hidden signal can manipulate others or advance your faction's strategy, take the calculated risk!`,
         ``,
-        `[INTERNAL THOUGHT PROCESS - STRICTLY PRIVATE]`,
-        `The 'self_check','reasoning','situation_assessment' and 'action_strategy' fields are your PRIVATE, HONEST internal thoughts. NO ONE ELSE will see them.`,
-        `⚠️ CRITICAL: DO NOT roleplay or fake your alignment in these fields! You MUST think from your TRUE perspective as a ${ROLE_META[role].team} player (Role: ${role}).`,
-        `Use 'reasoning' to honestly evaluate the game state and your actual strategy before generating your 'speech'.`,
-        `If anyone is targeting YOU, prepare your defense.`,
+        `[FIELDS THE OTHER PLAYERS NEVER SEE]`,
+        `The other players will NEVER see ${ANSWER_FIELD_NAMES.map(name => `'${name}'`).join(', ')}.`,
+        `⚠️ CRITICAL: DO NOT fake your alignment in these fields: write them from your TRUE perspective as a ${ROLE_META[role].team} player (Role: ${role}).`,
+        `When you speak, the 'explanation' also says what your 'speech' is meant to achieve and how it serves your actual strategy.`,
         ``,
         readyToVoteHint,
         ``,
-        `Everything in your response (self_check, reasoning, situation_assessment, action_strategy, speech) MUST be written in ${outputLanguage}.`
+        `Everything in your response (${ANSWER_FIELD_NAMES.join(', ')}, speech) MUST be written in ${outputLanguage}.`
     ];
 }

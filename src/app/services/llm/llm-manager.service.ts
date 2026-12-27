@@ -1,14 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { LLMConfig, LLMProvider, LLMProviderRegistry } from '@hcs/llm-core';
+import { LLMConfig, LLMModelDefinition, LLMProvider, LLMProviderRegistry, profileRates } from '@hcs/llm-core';
 import { LLM_STORAGE_TOKEN } from '@hcs/llm-angular-common';
-import { withOldDefaults } from './profile-defaults';
 
-/** Set once the profiles saved before the LLM library have been converted. */
-const CONVERTED_KEY = 'avalon-llm-profiles-converted';
-
-/**
- * LLMManagerService - The LLM profiles as a signal, and the provider of each.
- */
 @Injectable({
     providedIn: 'root'
 })
@@ -26,11 +19,7 @@ export class LLMManagerService {
     }
 
     private async load(): Promise<void> {
-        const configs = await this.storage.getAll();
-        this._configs.set(configs);
-        if (localStorage.getItem(CONVERTED_KEY)) return;
-        for (const config of configs) await this.storage.save(withOldDefaults(config));
-        localStorage.setItem(CONVERTED_KEY, '1');
+        this._configs.set(await this.storage.getAll());
     }
 
     getProviderForConfig(config: LLMConfig): LLMProvider | undefined {
@@ -39,5 +28,14 @@ export class LLMManagerService {
 
     async getConfigById(configId: string): Promise<LLMConfig | undefined> {
         return this.storage.getById(configId);
+    }
+
+    /** The list prices of a cloud provider's model, otherwise the prices typed into the profile: a local server lists its model under a name of its own. */
+    async getPricing(config: LLMConfig): Promise<LLMModelDefinition['getRates']> {
+        const { settings } = config;
+        const provider = this.getProviderForConfig(config);
+        const models = provider && !provider.getCapabilities(settings).isLocalProvider ? await provider.getAvailableModels(settings) : [];
+        const modelId = settings.modelId?.trim() || provider?.getDefaultModelId();
+        return models.find(m => m.id === modelId)?.getRates ?? (() => profileRates(settings));
     }
 }

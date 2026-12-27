@@ -1,21 +1,33 @@
-import { LLMConfig, LLMProviderConfig } from '@hcs/llm-core';
+import { ILLMStorage, LLMConfig } from '@hcs/llm-core';
 
-/**
- * Writes into a profile saved before the LLM library what its unset fields meant then, since the library reads them
- * differently: thinking was off (Gemini: minimal), its effort was low, and OpenAI had a default address.
- */
-export function withOldDefaults(profile: LLMConfig): LLMConfig {
-    const { settings } = profile;
-    const defaults: LLMProviderConfig['additionalSettings'] = profile.provider === 'gemini'
-        ? { thinkingLevel: 'minimal' }
-        : { enableThinking: false, reasoningEffort: 'low' };
-    const stored = Object.fromEntries(Object.entries(settings.additionalSettings ?? {}).filter(([, value]) => value !== undefined));
-    return {
-        ...profile,
-        settings: {
-            ...settings,
-            ...(profile.provider === 'openai' && !settings.baseUrl?.trim() ? { baseUrl: 'https://api.openai.com/v1' } : {}),
-            additionalSettings: { ...defaults, ...stored }
-        }
-    };
+const CONVERTED_KEY = 'avalon-llm-profiles-converted';
+
+/** An unset field of an unconverted profile does not mean the library's default but thinking off, effort low and OpenAI's own address. */
+function convertProfile(profile: LLMConfig): LLMConfig {
+    const settings = structuredClone(profile.settings);
+    const additional = settings.additionalSettings ??= {};
+    if (profile.provider === 'gemini') {
+        additional['thinkingLevel'] ||= 'minimal';
+        // Left over from another provider: an unconverted Gemini profile has no sampling settings of its own.
+        delete settings.temperature;
+        delete additional['topP'];
+        delete additional['topK'];
+        if (settings.modelId === 'gemini-3-pro-preview') settings.modelId = 'gemini-3.1-pro-preview';
+    } else {
+        additional['enableThinking'] ??= false;
+        additional['reasoningEffort'] ??= 'low';
+        if (profile.provider === 'openai' && !settings.baseUrl?.trim()) settings.baseUrl = 'https://api.openai.com/v1';
+    }
+    return { ...profile, settings };
+}
+
+/** Never rejects, since a rejection would keep the app from starting; the key stays unset then, so the next start tries again. */
+export async function convertSavedProfiles(storage: ILLMStorage): Promise<void> {
+    try {
+        if (localStorage.getItem(CONVERTED_KEY)) return;
+        for (const profile of await storage.getAll()) await storage.save(convertProfile(profile));
+        localStorage.setItem(CONVERTED_KEY, '1');
+    } catch (e) {
+        console.error('[LLM] Failed to convert the saved profiles', e);
+    }
 }

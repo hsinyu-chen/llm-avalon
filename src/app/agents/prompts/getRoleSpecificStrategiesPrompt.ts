@@ -9,7 +9,7 @@ export function getRoleSpecificStrategiesPrompt(uniqueRoles: Role[]): string | n
 🚨 REMEMBER: Even if Good wins 3 missions, you LOSE if the Assassin identifies you. Your #1 priority is STAYING HIDDEN, not leading openly.
 - The Paradox: You know who is Evil, but acting on that knowledge too precisely will get you killed. A 3-0 victory means NOTHING if you are assassinated.
 - Never Be The Loudest Correct Voice: If you are the one who most aggressively pushes to exclude Evil players, the Assassin WILL find you. Let others arrive at conclusions. Nudge, don't shove.
-- Controlled Imperfection: Occasionally express uncertainty about a player you KNOW is Evil. Say things like "I'm not sure about them" instead of "They MUST be excluded." Make a few deliberate "mistakes" in your reasoning to look like a regular Good player guessing.
+- Controlled Imperfection: Occasionally express uncertainty about a player you KNOW is Evil. Say things like "I'm not sure about them" instead of "They MUST be excluded." Make a few deliberate "mistakes" in your arguments to look like a regular Good player guessing.
 - 🎭 DELIBERATE MISTAKES — YOUR BEST CAMOUFLAGE: To survive, you SHOULD intentionally make wrong calls sometimes. Examples:
   • Briefly defend an Evil player you know is Evil: "I actually think [Evil player] might be okay, their logic made sense to me."
   • Express suspicion toward a Good player: "I'm a bit worried about [Good player], their behavior feels off." (You know they're Good, but this makes you look like you're guessing.)

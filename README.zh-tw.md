@@ -42,11 +42,11 @@
 
 ![Avalon AI Battle Demo](./demo.png)
 
-遊戲介面完整揭露了阿瓦隆隱藏的動態，讓您可以觀察公開互動和 AI 的私密推理：
+遊戲介面完整揭露了阿瓦隆隱藏的動態，讓您可以觀察公開互動，以及 AI 彼此隱瞞的內容：
 
 -   **左側面板 (遊戲狀態與玩家)：** 追蹤整體遊戲進度，包括目前回合 (R1-R5)、投票失敗次數和目前遊戲階段 (例如 `ASSASSINATION_DISCUSSION`)。它顯示玩家列表、他們的真實身分 (如 Merlin, Morgana 或 Assassin)、每個玩家運行的特定 LLM，以及當模型正在「Thinking...」時的指示器。
 -   **中央面板 (遊戲時間軸)：** 顯示遊戲按時間順序流程的主要儀表板。它展示任務結果、公開對話、投票結果以及 AI 為了操縱或通知群體而生成的策略性發言。
--   **右側面板 (AI 內心想法，點擊玩家卡片開啟)：** 一個專用的側邊欄，揭示所選玩家的私密思維鏈 (CoT)。它揭露了他們的內部推論、對其他玩家的詳細分析，以及推動其公開行動的秘密策略——讓您完全洞察他們如何扮演自己的角色。
+-   **右側面板 (玩家詳情，點擊玩家卡片開啟)：** 一個專用的側邊欄，顯示所選玩家不讓其他人知道的內容：對其他玩家的評估、秘密策略，以及逐回合累積的筆記——讓您完全洞察他們如何扮演自己的角色。
 
 ## Demo 重播
 
@@ -112,17 +112,19 @@ src/app/
 │   ├── role.ts                         # [身分陣營] 定義角色卡、陣營與能力屬性
 │   │   └── interface: RoleMeta
 │   │
-│   └── agent.interface.ts              # [AI代理協定] LLM 玩家的互動合約、思考鏈(CoT)與行動格式
+│   └── agent.interface.ts              # [AI代理協定] LLM 玩家的互動合約、說明欄位與行動格式
 │       ├── 代理人實體: IAgent
 │       ├── 階段脈絡(Context): BaseGameContext, VoteContext, SpeakContext... 等
 │       └── 行動決策(Action): ProposeTeamAction, SpeechAct, VoteAction... 等
 │
 └── services/
-    └── llm/
-        └── llm-provider.ts             # [LLM 抽象層] 各家模型 API 的共同開發介接標準
-            ├── 服務供應商: LLMProvider, LLMProviderCapabilities...
-            ├── 模型與計費: LLMModelDefinition, LLMPricingRates...
-            └── 串接資料流: LLMContent, LLMPart, LLMStreamChunk
+    └── llm/                            # [LLM 接線] 註冊函式庫的供應商、儲存與設定視窗
+
+external/hcs-llm-monorepo/packages/     # LLM 函式庫（git submodule，直接編譯原始碼）
+└── core/src/llm-provider.ts            # [LLM 抽象層] 各家模型 API 的共同開發介接標準
+    ├── 服務供應商: LLMProvider, LLMProviderCapabilities...
+    ├── 模型與計費: LLMModelDefinition, LLMPricingRates...
+    └── 串接資料流: LLMContent, LLMPart, LLMStreamChunk
 ```
 
 ### 1. 遊戲核心狀態 (Core Game State)
@@ -135,11 +137,11 @@ src/app/
 作為遊戲核心與 LLM 之間的「外交部」，強制規定了 AI 必須遵守的上下文輸入與決策輸出限制 (`agent.interface.ts`)。
 * **代理人核心實體化 (`IAgent`)**: AI 角色必須實作的非同步方法（如 `onNightPhase`、`vote`、`speak`）。
 * **情境脈絡注入 (Contexts)**: 依賴 `BaseGameContext`、`VoteContext` 等介面動態限制 AI 所能查閱的情報界線，避免偷看。
-* **決策與行為約束 (Actions)**: 透過強制規範 `self_check`、`situation_assessment` 以及最終的 `action` 載體，令所有模型決策過程皆內含清晰的「思維鏈」(Chain-of-Thought)。
+* **決策與行為約束 (Actions)**: 所有模型的回應在最終的 `action` 載體之前，必須先寫出角色備註 (`self_check`)、對決策的簡短說明 (`explanation`)、對其他玩家的評估 (`situation_assessment`) 以及計畫 (`action_strategy`)。
 
 ### 3. LLM 服務抽象層 (LLM Provider System)
-隱藏底層 API 的複雜性，提供標準化接入各家大語言模型的界面 (`llm-provider.ts`)。
-* **供應商與模型介定**: 透過 `LLMProvider` 定義介接合約，無論實體是 OpenAI 還是 Gemini。
+函式庫 [hcs-llm-monorepo](https://github.com/hsinyu-chen/hcs-llm-monorepo) 隱藏底層 API 的複雜性，提供標準化接入各家大語言模型的界面 (`llm-provider.ts`)。
+* **供應商與模型介定**: 透過 `LLMProvider` 定義介接合約，無論實體是 Gemini、Claude、OpenAI、OpenAI 相容伺服器還是 llama.cpp。
 * **資料拋轉格式**: 使用 `LLMContent` 與 `LLMPart` 統整對話紀錄結構。
 
 ### 遊戲主循環狀態機 (Game Loop State Machine)
@@ -200,7 +202,7 @@ src/app/agents/
 > §1 遊戲總覽 → §2 遊戲規則 → §3 角色能力 → §4 擴充規則 → §5 關鍵行為準則 → §6 陣營策略 → §7 角色專屬策略 → §8 階段角色提示 → §9 討論戰術 → §10 溝通管道 → §11 輸出格式
 
 **使用者提示** (每次行動動態組裝，`buildPrompt()`)：
-> `[PRIVATE DATA - IDENTITY]` → `[PRIVATE DATA - SECRET INTEL]` → `[PRIVATE DATA - YOUR NOTE]` → `[PRIVATE DATA - LAST ANALYSIS]` → `[PUBLIC DATA - COMMON KNOWLEDGE]` → `[CURRENT ACTION INSTRUCTIONS + JSON Schema]`
+> `[PRIVATE DATA - IDENTITY]` → `[PRIVATE DATA - SECRET INTEL]` → `[PRIVATE DATA - YOUR GAME NOTE]` → `[PRIVATE DATA - YOUR LAST ASSESSMENT AND PLAN]` → `[PUBLIC DATA - COMMON KNOWLEDGE]` → `[CURRENT ACTION INSTRUCTIONS + JSON Schema]`
 
 > **設計說明**：系統指令刻意不包含角色特定身分資訊，以最大化 Provider 端 KV Cache 在同局所有 Agent 間的共用。角色身分在每次行動的使用者提示中動態注入。
 
@@ -221,13 +223,10 @@ src/app/
 │   ├── prediction.service.ts          #   預測功能
 │   ├── human-interaction.service.ts   #   人機互動橋接
 │   ├── wake-lock.service.ts           #   防止遊戲中螢幕關閉
-│   └── llm/                           #   LLM 抽象層（上方已記載）
-│       ├── gemini.service.ts          #     Gemini 實作
-│       ├── openai.service.ts          #     OpenAI 實作
-│       ├── llama-v2.service.ts        #     llama.cpp 實作
-│       ├── llm-manager.service.ts     #     多 Config 管理器
-│       ├── llm-provider-registry.service.ts  # Provider 註冊中心 (Factory Pattern)
-│       └── llm-storage.service.ts     #     設定持久化（IndexedDB）
+│   └── llm/                           #   LLM 函式庫的接線（上方已記載）
+│       ├── llm.providers.ts           #     註冊供應商、各自的設定表單與設定檔儲存（IndexedDB）
+│       ├── llm-manager.service.ts     #     以 signal 提供設定檔，並查詢其供應商與價格
+│       └── profile-defaults.ts        #     舊設定檔的一次性轉換
 │
 ├── pages/                      # 路由頁面元件
 │   ├── game/                  #   主遊戲頁 (/)
@@ -238,8 +237,7 @@ src/app/
 │   ├── game-board/            #   遊戲面板（任務追蹤器）
 │   ├── game-timeline/         #   時間軸面板（中央）
 │   ├── player-list/           #   玩家列表面板（左側）
-│   ├── game-setup/            #   遊戲設定表單
-│   └── llm-settings/          #   LLM 設定 Dialog
+│   └── game-setup/            #   遊戲設定表單
 │
 ├── i18n/                       # 國際化
 │   ├── en.ts / zh.ts          #   翻譯資料檔
@@ -265,7 +263,7 @@ src/app/
 - **漸進式 JSON 解析**: 使用 `best-effort-json-parser` 在串流過程中即時解析不完整的 JSON。
 
 #### Agent 記憶系統
-- 每個 Agent 維護一份**個人筆記** (`note` 欄位)，在每回合結束時透過 `updateNote()` 更新。
+- 每個 Agent 維護一份**遊戲筆記** (`note` 欄位)，在每回合結束時透過 `updateNote()` 更新。
 - 成功更新筆記後，Agent 的原始 `history[]` 會**被清空**以防止 Context 爆炸。
 - 筆記跨回合匯整觀察與推理結果，作為持久性記憶運作。
 
@@ -274,10 +272,11 @@ src/app/
 
 ### BYOK (Bring Your Own Key)
 LlmAvalon 採用 **Bring Your Own Key** 理念設計。您對要使用的模型以及花費多少擁有完全的控制權。我們支援：
--   **Google Gemini** (Vertex AI / Google AI Studio)
--   **OpenAI** (以及相容 OpenAI 的端點，如 vLLM, LocalAI)
+-   **Google Gemini** (Google AI Studio)
+-   **Claude** (Anthropic Messages API)
+-   **OpenAI** (Responses API)
+-   **相容 OpenAI 的端點** (Chat Completions：vLLM, LocalAI, Groq 等)
 -   **Native llama.cpp** (強烈推薦用於本地模型)
--   **Groq / Anthropic** (透過相容層)
 
 > **本地模型提示 (llama.cpp):**
 > 如果您透過 llama.cpp 在本地運行模型，**請務必首選 Native llama.cpp 提供者**而非 OpenAI 相容端點。

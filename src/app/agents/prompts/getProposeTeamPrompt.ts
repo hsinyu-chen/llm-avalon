@@ -6,6 +6,6 @@ export function getProposeTeamPrompt(context: TeamProposalContext): string[] {
         `Team size required: ${context.teamSize}.`,
         `Available players: ${context.playerIds.map(id => `${context.playerNames[id]}(${id})`).join(', ')}.`,
         `Pick ${context.teamSize} players from the available IDs.`,
-        `⚠️ CRITICAL: The IDs in teamMemberIds MUST EXACTLY MATCH the players you decided to pick in your reasoning!`
+        `⚠️ CRITICAL: The IDs in teamMemberIds MUST EXACTLY MATCH the players you name in your 'explanation'!`
     ];
 }

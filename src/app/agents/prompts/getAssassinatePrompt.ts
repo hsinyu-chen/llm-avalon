@@ -16,10 +16,7 @@ export function getAssassinatePrompt(context: AssassinContext): string {
         `- **Voting Patterns**: Review who consistently supported the successful teams before they were confirmed as "Safe."`,
         `- **Recent Behavior**: In the final discussion, did anyone suddenly act "confused" or try to shift credit? That might be Merlin trying to hide.`,
         ``,
-        `Analyze EACH candidate below and explain the likelihood of them being Merlin:`,
-        ...context.goodPlayerIds.map(id =>
-            `- **${context.playerNames[id] || id} (${id})**: evaluate their game-long behavior and recent discussion.`
-        ),
+        `Compare the game-long behavior and recent discussion of EVERY candidate before you choose.`,
         ``,
         `FINAL ACTION: State your definitive choice for Merlin. If you kill Merlin, EVIL WINS.`
     ].join('\n');

@@ -215,20 +215,20 @@ export const en = {
         mission: {
             goodSuccessReasoning: 'As a Good player, I must play Success.',
             goodSuccessCheck: 'I am a Good player on the mission.',
-            historyPlayed: '[Mission Round {{round}}] You privately played a {{result}} card. Your reasoning: "{{reasoning}}"',
+            historyPlayed: '[Mission Round {{round}}] You privately played a {{result}} card.',
             historyGoodMustSuccess: '[Mission Round {{round}}] {{msg}}'
         },
         proposal: {
-            history: '[Proposal Round {{round}}] You proposed team: [{{names}}]. Your reasoning: "{{reasoning}}"'
+            history: '[Proposal Round {{round}}] You proposed team: [{{names}}].'
         },
         vote: {
-            history: '[Vote Round {{round}}] You voted "{{choice}}" for team [{{names}}]. Your reasoning: "{{reasoning}}"',
+            history: '[Vote Round {{round}}] You voted "{{choice}}" for team [{{names}}].',
             approve: 'Approve',
             reject: 'Reject'
         },
         discussion: {
-            historySpoke: '[Discussion Round {{round}}] You spoke: *{{speech}}*. Your reasoning behind this action: "{{reasoning}}"',
-            historyPassed: '[Discussion Round {{round}}] You passed your turn. Your reasoning behind this action: "{{reasoning}}"'
+            historySpoke: '[Discussion Round {{round}}] You spoke: *{{speech}}*',
+            historyPassed: '[Discussion Round {{round}}] You passed your turn.'
         },
         reflection: {
             selfCheck: 'I am {{name}} ({{id}}). [{{reflection}}]'

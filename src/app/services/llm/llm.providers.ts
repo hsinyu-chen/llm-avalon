@@ -1,25 +1,30 @@
-import { EnvironmentProviders, inject, makeEnvironmentProviders } from '@angular/core';
+import { EnvironmentProviders, inject, makeEnvironmentProviders, provideAppInitializer } from '@angular/core';
 import { BrowserIndexedDBStorage, LLMManager, LLMProviderRegistry } from '@hcs/llm-core';
+import { ClaudeProvider } from '@hcs/llm-provider-claude';
 import { GeminiProvider } from '@hcs/llm-provider-gemini';
 import { LlamaCppProvider } from '@hcs/llm-provider-llama-cpp';
-import { OpenAIProvider } from '@hcs/llm-provider-openai';
+import { OpenAIProvider, OpenAIResponsesProvider } from '@hcs/llm-provider-openai';
 import { DEFAULT_LLM_TRANSLATIONS, LLM_STORAGE_TOKEN, LLM_TRANSLATIONS, LLMTranslations, ZH_LLM_TRANSLATIONS } from '@hcs/llm-angular-common';
+import { ClaudeConfigComponent } from '@hcs/llm-angular-ui-claude';
 import { GeminiConfigComponent } from '@hcs/llm-angular-ui-gemini';
 import { LlamaConfigComponent } from '@hcs/llm-angular-ui-llama-cpp';
-import { OpenAIConfigComponent } from '@hcs/llm-angular-ui-openai';
+import { OpenAIConfigComponent, OpenAIResponsesConfigComponent } from '@hcs/llm-angular-ui-openai';
 import { I18nService } from '../../i18n/i18n.service';
+import { convertSavedProfiles } from './profile-defaults';
 
 function createRegistry(): LLMProviderRegistry {
     const registry = new LLMProviderRegistry();
-    const gemini = new GeminiProvider();
-    const llama = new LlamaCppProvider();
-    const openai = new OpenAIProvider();
-    registry.register(gemini);
-    registry.register(llama);
-    registry.register(openai);
-    registry.registerUIComponent(gemini.settingsComponentId, GeminiConfigComponent);
-    registry.registerUIComponent(llama.settingsComponentId, LlamaConfigComponent);
-    registry.registerUIComponent(openai.settingsComponentId, OpenAIConfigComponent);
+    const providers = [
+        [new GeminiProvider(), GeminiConfigComponent],
+        [new LlamaCppProvider(), LlamaConfigComponent],
+        [new OpenAIProvider(), OpenAIConfigComponent],
+        [new OpenAIResponsesProvider(), OpenAIResponsesConfigComponent],
+        [new ClaudeProvider(), ClaudeConfigComponent]
+    ] as const;
+    for (const [provider, form] of providers) {
+        registry.register(provider);
+        registry.registerUIComponent(provider.settingsComponentId, form);
+    }
     return registry;
 }
 
@@ -33,12 +38,12 @@ function createTranslations(): LLMTranslations {
     };
 }
 
-/** The LLM library: its providers, the profiles in the browser's IndexedDB and the settings window. */
 export function provideLLM(): EnvironmentProviders {
     return makeEnvironmentProviders([
         { provide: LLMProviderRegistry, useFactory: createRegistry },
         { provide: LLM_STORAGE_TOKEN, useFactory: () => new BrowserIndexedDBStorage('AvalonLLMDB') },
         { provide: LLMManager, useFactory: () => new LLMManager(inject(LLM_STORAGE_TOKEN), inject(LLMProviderRegistry)) },
-        { provide: LLM_TRANSLATIONS, useFactory: createTranslations }
+        { provide: LLM_TRANSLATIONS, useFactory: createTranslations },
+        provideAppInitializer(() => convertSavedProfiles(inject(LLM_STORAGE_TOKEN)))
     ]);
 }

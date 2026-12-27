@@ -54,7 +54,7 @@ export function getNoteTakingGuide(
 ### 📝 Formatting Rules (CRITICAL)
 - **Markdown Only**: Always use Markdown headers, bolding, and lists for structure.
 
-Your PRIVATE NOTE is your ONLY memory across rounds. Structure your note with these sections:
+Your GAME NOTE is your ONLY memory across rounds. The other players never see it. Structure your note with these sections:
 
 ### 1. [Player Analysis]
 For EACH player (excluding yourself), assign a status label and note key evidence.
@@ -70,7 +70,7 @@ ${intelSection}
 ***
 
 ### 2. [Key Deductions]
-What deductions can you make? (e.g., "Mission 2 failed with 1 fail card. Team was X,Y,Z. One of them is Evil.")
+What the events of the game prove or suggest about the players, each point with its evidence. (e.g., "Mission 2 failed with 1 fail card. Team was X,Y,Z. One of them is Evil.")
 ⚠️ DEDUCTIVE MATH (CRITICAL): Pay close attention to the number of Fail cards! If the number of Fail cards equals the number of players on the team (e.g. 2 fails on a 2-person mission), EVERY SINGLE PLAYER on that team is 100% Confirmed Evil! Update your labels immediately!
 
 ### 3. [Strategy]
