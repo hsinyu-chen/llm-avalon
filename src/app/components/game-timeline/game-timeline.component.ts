@@ -5,7 +5,6 @@ import { TranslatePipe } from '../../i18n/translate.pipe';
 import { MarkdownPipe } from '../../pipes/markdown.pipe';
 import { I18nService } from '../../i18n/i18n.service';
 import { GameEngineService } from '../../services/game-engine.service';
-import { LLMProviderRegistryService } from '../../services/llm/llm-provider-registry.service';
 
 interface RoundGroup {
     round: number;
@@ -30,7 +29,6 @@ export class GameTimelineComponent {
 
     private i18n = inject(I18nService);
     private gameEngine = inject(GameEngineService);
-    private llmRegistry = inject(LLMProviderRegistryService);
 
     showGodView = computed(() => this.isGodView() || !this.perspectiveId());
     isUpdatingNotes = this.gameEngine.isUpdatingNotes;

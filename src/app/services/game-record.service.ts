@@ -3,8 +3,6 @@ import { GameRecord, GameRecordSummary } from '../models/game-record';
 
 /**
  * GameRecordService - IndexedDB Persistence for Game Records.
- *
- * Follows the same pattern as LLMStorageService.
  */
 @Injectable({
     providedIn: 'root'

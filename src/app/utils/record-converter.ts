@@ -3,7 +3,7 @@ import { GameState, PlayerState, MissionRecord } from '../models/game-state';
 import { GamePhase } from '../models/game-event';
 import { Team, Role } from '../models/role';
 import { IAgent, TokenUsage, NightPhaseInfo, TeamProposalContext, VoteContext, MissionContext, AssassinContext, SpeakContext, GameReflectionContext } from '../models/agent.interface';
-import { LLMUsageMetadata } from '../services/llm/llm-provider';
+import { LLMUsageMetadata } from '@hcs/llm-core';
 
 export class ReplayAgent implements IAgent {
     constructor(

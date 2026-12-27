@@ -1,7 +1,7 @@
 import { Role, Team } from './role';
 import { MissionRecord, GameOptions } from './game-state';
 import { GameEvent } from './game-event';
-import { LLMUsageMetadata } from '../services/llm/llm-provider';
+import { LLMUsageMetadata } from '@hcs/llm-core';
 export type { LLMUsageMetadata };
 
 // =============================================================================

@@ -1,12 +1,14 @@
-import { Injectable, inject } from '@angular/core';
-import { LLMConfig, LLMPricingRates } from './llm/llm-provider';
-import { LLMManagerService } from './llm/llm-manager.service';
+import { Injectable, inject, signal } from '@angular/core';
+import { LLMConfig, LLMModelDefinition, LLMPricingRates, LLMProviderRegistry } from '@hcs/llm-core';
 
 @Injectable({
     providedIn: 'root'
 })
 export class PredictionService {
-    private llmManager = inject(LLMManagerService);
+    private registry = inject(LLMProviderRegistry);
+    /** The library can answer with a promise, so a model's price is there one step after the first question about it. */
+    private geminiModels = signal<ReadonlyMap<string, LLMModelDefinition | undefined>>(new Map());
+    private requestedModels = new Set<string>();
 
     // Estimation Constants (Approx. per 7 agents total game cost divided by 7)
     readonly EST_INPUT_TOKENS = 250_000;
@@ -29,14 +31,10 @@ export class PredictionService {
      */
     getPricingRates(config: LLMConfig): LLMPricingRates | null {
         if (config.provider === 'gemini') {
-            const provider = this.llmManager.getProvider('gemini');
-            if (provider) {
-                const models = provider.getAvailableModels(config.settings);
-                const selectedModel = models.find(m => m.id === config.settings.modelId);
-                if (selectedModel && selectedModel.getRates) {
-                    return selectedModel.getRates(0);
-                }
-            }
+            const modelId = config.settings.modelId;
+            if (!modelId) return null;
+            this.requestGeminiModel(modelId, config);
+            return this.geminiModels().get(modelId)?.getRates(0) ?? null;
         } else {
             // Use custom pricing if provided for OpenAI / local providers
             if (config.settings.inputPrice !== undefined || config.settings.cacheInputPrice !== undefined || config.settings.outputPrice !== undefined) {
@@ -48,6 +46,17 @@ export class PredictionService {
             }
         }
         return null;
+    }
+
+    private requestGeminiModel(modelId: string, config: LLMConfig): void {
+        if (this.requestedModels.has(modelId)) return;
+        this.requestedModels.add(modelId);
+        Promise.resolve(this.registry.getProvider('gemini')?.getAvailableModels(config.settings) ?? [])
+            .then(models => this.geminiModels.update(known => new Map(known).set(modelId, models.find(m => m.id === modelId))))
+            .catch(e => {
+                console.error('[Prediction] Failed to read the Gemini prices', e);
+                this.requestedModels.delete(modelId);
+            });
     }
 
     /**

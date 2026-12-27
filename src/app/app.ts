@@ -1,8 +1,7 @@
 import { Component, inject, signal, computed } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 import { GameEngineService } from './services/game-engine.service';
-import { LLMSettingsComponent } from './components/llm-settings/llm-settings.component';
-import { LLMProviderInitService } from './services/llm/llm-provider-init.service';
+import { LLMSettingsComponent } from '@hcs/llm-angular-settings';
 import { I18nService } from './i18n/i18n.service';
 import { TranslatePipe } from './i18n/translate.pipe';
 import { FormsModule } from '@angular/forms';
@@ -46,7 +45,7 @@ import { FormsModule } from '@angular/forms';
       </main>
 
       @if (showSettings()) {
-        <app-llm-settings (settingsClosed)="showSettings.set(false)"></app-llm-settings>
+        <hcs-llm-settings (settingsClosed)="showSettings.set(false)"></hcs-llm-settings>
       }
     </div>
   `,
@@ -138,7 +137,6 @@ import { FormsModule } from '@angular/forms';
 })
 export class AppComponent {
   private engine = inject(GameEngineService);
-  private llmInit = inject(LLMProviderInitService);
   private router = inject(Router);
 
   phase = this.engine.phase;
@@ -146,10 +144,6 @@ export class AppComponent {
   isInGame = computed(() => this.phase() !== 'SETUP' && this.phase() !== 'GAME_OVER');
 
   public i18n = inject(I18nService);
-
-  constructor() {
-    this.llmInit.initialize();
-  }
 
   confirmInterrupt() {
     if (confirm('Are you sure you want to interrupt and exit the current game?')) {

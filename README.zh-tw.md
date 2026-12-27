@@ -10,10 +10,11 @@
 
 ## 安裝與建構
 
-請確保您已安裝 [Node.js](https://nodejs.org/)，然後在專案根目錄下執行以下命令：
+請確保您已安裝 [Node.js](https://nodejs.org/) 22 以上版本，然後在專案根目錄下執行以下命令：
 
-1.  **安裝依賴：**
+1.  **安裝依賴**（LLM 函式庫是 git submodule）**：**
     ```bash
+    git submodule update --init
     npm install
     ```
 

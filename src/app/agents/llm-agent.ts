@@ -1,7 +1,7 @@
 import { IAgent, NightPhaseInfo, TeamProposalContext, VoteContext, MissionContext, AssassinContext, SpeakContext, SpeechAct, ExcaliburContext, LadyContext, NoteContext, GameReflectionContext, BaseGameContext, TokenUsage, ProposeTeamAction, VoteAction, MissionAction, AssassinateAction } from '../models/agent.interface';
 import { LLMManagerService } from '../services/llm/llm-manager.service';
 import { Role, ROLE_META, Team } from '../models/role';
-import { LLMContent, LLMGenerateConfig, LLMProvider, LLMUsageMetadata, LLMConfig } from '../services/llm/llm-provider';
+import { LLMContent, LLMGenerateConfig, LLMProvider, LLMUsageMetadata, LLMConfig } from '@hcs/llm-core';
 import { GameEvent } from '../models/game-event';
 import { signal } from '@angular/core';
 import { getGameOverViewPrompt } from './prompts/getGameOverViewPrompt';
@@ -72,6 +72,11 @@ class ProviderSemaphore {
 }
 
 const semaphores: Record<string, ProviderSemaphore> = {};
+
+/** The library counts cached tokens as part of the prompt; the game counts, prices and shows the two apart. */
+function withoutCached(usage: LLMUsageMetadata): LLMUsageMetadata {
+    return { ...usage, prompt: Math.max(0, usage.prompt - usage.cached) };
+}
 
 /**
  * LLMAgent - An AI agent powered by a Large Language Model.
@@ -999,14 +1004,15 @@ export class LLMAgent implements IAgent {
                     let lastReportedLength = 0;
 
                     for await (const chunk of stream) {
-                        if (chunk.usageMetadata) {
-                            finalUsageMetadata = chunk.usageMetadata;
+                        const usageMetadata = chunk.usageMetadata && withoutCached(chunk.usageMetadata);
+                        if (usageMetadata) {
+                            finalUsageMetadata = usageMetadata;
                         }
 
                         if (chunk.text) {
                             if (chunk.thought) {
                                 thoughtText += chunk.text;
-                                if (onFieldChunk) onFieldChunk(chunk.text, 'thought', chunk.usageMetadata);
+                                if (onFieldChunk) onFieldChunk(chunk.text, 'thought', usageMetadata);
                                 continue;
                             }
 
@@ -1061,10 +1067,10 @@ export class LLMAgent implements IAgent {
                                                 i++;
                                                 continue;
                                             }
-                                            onFieldChunk(char, currentField === 'message' ? 'speech' : currentField, chunk.usageMetadata);
+                                            onFieldChunk(char, currentField === 'message' ? 'speech' : currentField, usageMetadata);
                                         } else {
                                             const c = char === 'n' ? '\n' : (char === 't' ? '\t' : char);
-                                            onFieldChunk(c, currentField === 'message' ? 'speech' : currentField, chunk.usageMetadata);
+                                            onFieldChunk(c, currentField === 'message' ? 'speech' : currentField, usageMetadata);
                                             escaped = false;
                                         }
                                         i++;
@@ -1134,11 +1140,11 @@ export class LLMAgent implements IAgent {
             const config = await this.getConfig();
             const provider = await this.getProvider(config);
 
-            const models = provider.getAvailableModels(config.settings);
+            const models = await provider.getAvailableModels(config.settings);
             const modelDef = models.find(m => m.id === config.settings.modelId);
 
             if (modelDef) {
-                const rates = modelDef.getRates(metadata.prompt);
+                const rates = modelDef.getRates(metadata.prompt + metadata.cached);
                 const inputPrice = rates.input;
                 const outputPrice = rates.output;
                 const cachedPrice = rates.cached ?? rates.input

@@ -10,10 +10,11 @@ Welcome to **LlmAvalon**, a project where Large Language Models (LLMs) play the 
 
 ## Installation & Build
 
-Ensure you have [Node.js](https://nodejs.org/) installed, then run the following commands in the project root:
+Ensure you have [Node.js](https://nodejs.org/) 22 or newer installed, then run the following commands in the project root:
 
-1. **Install dependencies:**
+1. **Install dependencies** (the LLM library is a git submodule):
    ```bash
+   git submodule update --init
    npm install
    ```
 
